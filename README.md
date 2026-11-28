@@ -1,89 +1,77 @@
-# Hoen Scanner
+# Flight Card
 
-A tiny Dropwizard microservice that loads rental-car and hotel listings from
-two JSON files and exposes a single `POST /search` endpoint that filters
-them by city.
+A minimal Android app (Kotlin) that renders three Backpack-styled cards —
+flight info, departure, and arrival — using Skyscanner's Backpack design
+system.
 
-**Stack:** Java 19, Dropwizard 4.0 (Jetty + Jersey + Jackson under the hood), Maven.
+**Stack:** Kotlin, Android Gradle Plugin, `net.skyscanner.backpack:backpack-android:43.0.0`.
 
-## Project layout
+## How to use this
 
-```
-hoen-scanner/
-├── pom.xml
-├── config.yml
-└── src/main/
-    ├── java/com/skyscanner/
-    │   ├── HoenScannerApplication.java   # entry point, loads data, registers resource
-    │   ├── HoenScannerConfiguration.java # empty config class (room to grow)
-    │   ├── Search.java                   # deserialised request body { "city": "..." }
-    │   ├── SearchResult.java             # serialised response item
-    │   └── SearchResource.java           # the /search endpoint
-    └── resources/
-        ├── banner.txt                    # printed on startup
-        ├── rental_cars.json               # sample car listings
-        └── hotels.json                    # sample hotel listings
-```
+This is a **reference project**, not a substitute for going through the
+tutorial yourself in Android Studio. The real value of the task is in the
+IDE workflow (project creation, emulator, Gradle sync, Design-view editing).
+Two ways to use these files:
 
-## How to run it
+1. **Follow the tutorial fresh in Android Studio**, and use the files here
+   (especially `activity_main.xml` and `app/build.gradle`) to check your
+   work or get unstuck if a step isn't rendering right.
+2. **Merge these files into a new "Empty Activity" project** you create
+   yourself: create the project as instructed (Kotlin, min SDK 33), then
+   replace the generated `app/build.gradle`, `MainActivity.kt`,
+   `activity_main.xml`, and `themes.xml` with the versions here, keeping
+   Android Studio's auto-generated `AndroidManifest.xml` application ID,
+   launcher icons (`mipmap/`), and package name intact (this reference uses
+   the placeholder package `com.example.flightcard` — Android Studio will
+   generate your own).
 
-**Option A — IntelliJ (matches the task instructions)**
-1. Open the `hoen-scanner` folder as a project in IntelliJ.
-2. Let it detect the Maven build and click **Load Maven Project**.
-3. Install OpenJDK 19 if IntelliJ prompts you to.
-4. Create a Run Configuration for `HoenScannerApplication` with program
-   arguments: `server config.yml`
-5. Click the green run arrow. You should see `Welcome to Hoen Scanner!`
-   in the logs once it's up.
+## What each file does
 
-**Option B — command line (if you have Maven + JDK 19 installed locally)**
-```bash
-mvn package
-java -jar target/hoen-scanner.jar server config.yml
-```
+- `app/build.gradle` — adds the Backpack dependency exactly as the task specifies
+  (`implementation 'net.skyscanner.backpack:backpack-android:43.0.0'`).
+- `app/src/main/res/values/themes.xml` — your app theme **must** extend
+  `BpkTheme` (`parent="BpkTheme"`) or Backpack components render with no
+  styling/tokens applied. This is easy to miss and is the #1 cause of
+  "Backpack components look broken" bugs.
+- `app/src/main/res/layout/activity_main.xml` — three `BpkCardView`s
+  (`net.skyscanner.backpack.card.BpkCardView`), each with
+  `app:cornerStyle="large"` and a vertical `LinearLayout` of `BpkText`
+  labels inside, matching the tutorial's card → LinearLayout → BpkText
+  structure. The heading in each card uses
+  `style="@style/bpkTextHeading1"` per the task instructions.
+- `app/src/main/java/.../MainActivity.kt` — just inflates the layout.
 
-The service listens on `http://localhost:8080` (admin/health checks on `:8081`).
+## A version note
 
-## Testing it
-
-With Postman (or `curl`), send:
-
-```bash
-curl -X POST http://localhost:8080/search \
-  -H "Content-Type: application/json" \
-  -d '{"city": "petalborough"}'
-```
-
-You should get back a JSON array mixing car and hotel results for
-Petalborough. Try `rustburg` and `shaleport` too (the bundled sample data
-covers all three) — and try an unknown city or a malformed body to see the
-empty-list / 422 validation behavior.
+Backpack Android has moved on since v43 — current releases (70+) favor
+`app:textStyle="heading4"` as an XML attribute on `BpkText` over the
+`style="@style/bpkTextHeading1"` approach, and Maven Central only hosts
+recent versions going back so far. If Gradle can't resolve
+`backpack-android:43.0.0`, check the [Maven Central listing](https://search.maven.org/artifact/net.skyscanner.backpack/backpack-android)
+for the closest available version and swap `style="@style/bpkTextHeadingN"`
+for `app:textStyle="headingN"` if the old style resource doesn't exist in
+that version.
 
 ## What I'd extend first
 
-1. **Case-insensitive / trimmed matching.** Right now `result.getCity().equals(search.getCity())`
-   is a strict, case-sensitive match — "Petalborough" and "petalborough " (trailing space)
-   won't match. Normalize both sides (`.trim().toLowerCase()`) before comparing.
-2. **Proper "no city" / empty-body handling.** `@NotNull @Valid` on `Search` rejects a
-   missing body, but an empty string `{"city": ""}` currently just returns an empty list
-   rather than a clear 4xx. Add a `@NotEmpty` constraint on the `city` field.
-3. **Split into two endpoints or add a `kind` filter.** `/search` currently always
-   returns both cars and hotels mixed together. A `kind` query param (`?kind=hotel`)
-   or separate `/search/cars` and `/search/hotels` resources would make the API more
-   useful to a real client.
-4. **Load data once at startup into a faster lookup structure.** For two small JSON
-   files, the linear scan in `search()` is fine — but swapping `searchResults` for a
-   `Map<String, List<SearchResult>>` keyed by lowercased city would make lookups O(1)
-   and scale better if the dataset grows.
-5. **Add tests.** Dropwizard ships with `dropwizard-testing` for exactly this — a
-   `DropwizardAppExtension` (JUnit 5) spins up the app in-process so you can POST to
-   `/search` and assert on the response without Postman.
-
-## A note on process
-
-Since this looks like it's paired with a job application, treat this repo as a
-reference to check your understanding against — not a drop-in submission. The parts
-worth doing yourself: forking/cloning the real starter repo, getting IntelliJ + the
-JDK set up, running it, testing with Postman, and the git commit/push. That's likely
-part of what's being evaluated, and you'll want to be able to talk through the code
-comfortably in a follow-up conversation.
+1. **A real data model.** Right now the flight number, airport codes, and
+   times are hardcoded strings in the XML. Add a small `Flight` data class
+   (`flightNumber`, `departureCode`, `departureTime`, `arrivalCode`,
+   `arrivalTime`) and set the `BpkText` values from `MainActivity.onCreate()`
+   via `findViewById`, so the UI reflects real data.
+2. **Content descriptions for accessibility.** Backpack cards and text are
+   screen-reader friendly by default, but make sure each card has a
+   meaningful `android:contentDescription` summarizing it (e.g. "Departure:
+   LHR at 14:35") so TalkBack users get the full picture in one swipe rather
+   than component-by-component.
+3. **A duration/route visual between the two cards.** A simple icon or line
+   connecting departure → arrival (Backpack ships flight-landing/take-off
+   icons) would make the two cards read as one journey rather than two
+   unrelated cards.
+4. **Dark mode.** `BpkTheme` supports Backpack's dark palette out of the box
+   — try toggling the emulator's system theme and see what, if anything,
+   needs adjusting.
+5. **Preview/tests.** Add a `@Preview`-equivalent or at minimum an
+   Espresso test asserting the flight number, airport codes, and times
+   render as expected — useful once the values come from real data instead
+   of hardcoded XML.
